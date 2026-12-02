@@ -15,7 +15,7 @@
 #define AD717X_H_
 
 #include <stdint.h>
-#include "no_os_spi.h"
+#include "capi_spi.h"
 #include "no_os_util.h"
 #include <stdbool.h>
 
@@ -269,8 +269,8 @@ typedef struct {
  * @userCRC: Error check type to use on SPI transfers.
  */
 typedef struct {
-	/* SPI */
-	struct no_os_spi_desc		*spi_desc;
+	/* SPI device, owned by the caller */
+	struct capi_spi_device		*spi_dev;
 	/* Device Settings */
 	ad717x_st_reg		*regs;
 	uint8_t			num_regs;
@@ -294,8 +294,8 @@ typedef struct {
 } ad717x_dev;
 
 typedef struct {
-	/* SPI */
-	struct no_os_spi_init_param		spi_init;
+	/* SPI device, initialized by the caller */
+	struct capi_spi_device		*spi_dev;
 	/* Device Settings */
 	ad717x_st_reg		*regs;
 	uint8_t			num_regs;

@@ -15,7 +15,7 @@
 #include <stdlib.h>
 #include "ad717x.h"
 #include "no_os_error.h"
-#include "no_os_alloc.h"
+#include "capi_alloc.h"
 
 /* Error codes */
 #define INVALID_VAL -1 /* Invalid argument */
@@ -392,6 +392,7 @@ int32_t AD717X_ReadRegister(ad717x_dev *device,
 	uint8_t i         = 0;
 	uint8_t check8    = 0;
 	uint8_t msgBuf[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+	struct capi_spi_transfer xfer = { 0 };
 	ad717x_st_reg *pReg;
 
 	if (!device)
@@ -406,10 +407,12 @@ int32_t AD717X_ReadRegister(ad717x_dev *device,
 		    AD717X_COMM_REG_RA(pReg->addr);
 
 	/* Read data from the device */
-	ret = no_os_spi_write_and_read(device->spi_desc,
-				       buffer,
-				       ((device->useCRC != AD717X_DISABLE) ? pReg->size + 1
-					: pReg->size) + 1);
+	xfer.tx_buf = buffer;
+	xfer.rx_buf = buffer;
+	xfer.tx_size = ((device->useCRC != AD717X_DISABLE) ?
+			 pReg->size + 1 : pReg->size) + 1;
+	xfer.rx_size = xfer.tx_size;
+	ret = capi_spi_transceive(device->spi_dev, &xfer);
 	if (ret < 0)
 		return ret;
 
@@ -464,6 +467,7 @@ int32_t AD717X_WriteRegister(ad717x_dev *device,
 	uint8_t wrBuf[8] = {0, 0, 0, 0, 0, 0, 0, 0};
 	uint8_t i        = 0;
 	uint8_t crc8     = 0;
+	struct capi_spi_transfer xfer = { 0 };
 	ad717x_st_reg *preg;
 
 	if (!device)
@@ -491,10 +495,12 @@ int32_t AD717X_WriteRegister(ad717x_dev *device,
 	}
 
 	/* Write data to the device */
-	ret = no_os_spi_write_and_read(device->spi_desc,
-				       wrBuf,
-				       (device->useCRC != AD717X_DISABLE) ?
-				       preg->size + 2 : preg->size + 1);
+	xfer.tx_buf = wrBuf;
+	xfer.rx_buf = wrBuf;
+	xfer.tx_size = (device->useCRC != AD717X_DISABLE) ?
+		       preg->size + 2 : preg->size + 1;
+	xfer.rx_size = xfer.tx_size;
+	ret = capi_spi_transceive(device->spi_dev, &xfer);
 
 	return ret;
 }
@@ -510,13 +516,16 @@ int32_t AD717X_Reset(ad717x_dev *device)
 {
 	int32_t ret = 0;
 	uint8_t wrBuf[8] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+	struct capi_spi_transfer xfer = { 0 };
 
 	if (!device)
 		return INVALID_VAL;
 
-	ret = no_os_spi_write_and_read(device->spi_desc,
-				       wrBuf,
-				       8);
+	xfer.tx_buf = wrBuf;
+	xfer.rx_buf = wrBuf;
+	xfer.tx_size = 8;
+	xfer.rx_size = xfer.tx_size;
+	ret = capi_spi_transceive(device->spi_dev, &xfer);
 
 	return ret;
 }
@@ -764,42 +773,43 @@ int32_t AD717X_Init(ad717x_dev **device,
 	uint8_t setup_index;
 	uint8_t ch_index;
 
-	dev = (ad717x_dev *)no_os_malloc(sizeof(*dev));
+	if (!device || !init_param.spi_dev || !init_param.regs)
+		return -EINVAL;
+
+	dev = (ad717x_dev *)capi_calloc(1, sizeof(*dev));
 	if (!dev)
 		return -ENOMEM;
 
 	dev->regs = init_param.regs;
 	dev->num_regs = init_param.num_regs;
-
-	/* Initialize the SPI communication. */
-	ret = no_os_spi_init(&dev->spi_desc, &init_param.spi_init);
-	if (ret < 0)
-		return ret;
+	dev->spi_dev = init_param.spi_dev;
 
 	/*  Reset the device interface.*/
 	ret = AD717X_Reset(dev);
 	if (ret < 0)
-		return ret;
+		goto error;
 
 	/* Initialize ADC mode register. */
 	ret = AD717X_WriteRegister(dev, AD717X_ADCMODE_REG);
 	if (ret < 0)
-		return ret;
+		goto error;
 
 	/* Initialize Interface mode register. */
 	ret = AD717X_WriteRegister(dev, AD717X_IFMODE_REG);
 	if (ret < 0)
-		return ret;
+		goto error;
 
 	/* Get CRC State */
 	ret = AD717X_UpdateCRCSetting(dev);
 	if (ret < 0)
-		return ret;
+		goto error;
 
 	/* Initialize registers AD717X_GPIOCON_REG through AD717X_OFFSET0_REG */
 	preg = AD717X_GetReg(dev, AD717X_GPIOCON_REG);
-	if (!preg)
-		return INVALID_VAL;
+	if (!preg) {
+		ret = INVALID_VAL;
+		goto error;
+	}
 
 	while (preg && preg->addr != AD717X_OFFSET0_REG) {
 		if (preg->addr == AD717X_ID_REG) {
@@ -816,7 +826,7 @@ int32_t AD717X_Init(ad717x_dev **device,
 	/* Read ID register to identify the part */
 	ret = AD717X_ReadRegister(dev, AD717X_ID_REG);
 	if (ret < 0)
-		return ret;
+		goto error;
 	dev->active_device = init_param.active_device;
 	dev->num_channels = init_param.num_channels;
 
@@ -825,13 +835,13 @@ int32_t AD717X_Init(ad717x_dev **device,
 		ret = ad717x_set_polarity(dev, init_param.setups[setup_index].bi_unipolar,
 					  setup_index);
 		if (ret < 0)
-			return ret;
+			goto error;
 
 		/* Select the reference source */
 		ret = ad717x_set_reference_source(dev,
 						  init_param.setups[setup_index].ref_source, setup_index);
 		if (ret < 0)
-			return ret;
+			goto error;
 
 		/* Enable reference and input buffers */
 		ret = ad717x_enable_buffers(dev,
@@ -839,37 +849,42 @@ int32_t AD717X_Init(ad717x_dev **device,
 					    init_param.setups[setup_index].ref_buff,
 					    setup_index);
 		if (ret < 0)
-			return ret;
+			goto error;
 
 		ret = ad717x_configure_device_odr(dev, setup_index,
 						  init_param.filter_configuration[setup_index].odr);
 		if (ret < 0)
-			return ret;
+			goto error;
 	}
 
 	/* Set Conversion Mode */
 	ret = ad717x_set_adc_mode(dev, init_param.mode);
 	if (ret < 0)
-		return ret;
+		goto error;
 
 	/*  Connect Analog Inputs, Assign Setup, Disable all channels */
 	for (ch_index = 0; ch_index < init_param.num_channels; ch_index++) {
 		ret = ad717x_connect_analog_input(dev, ch_index,
 						  init_param.chan_map[ch_index].analog_inputs);
 		if (ret < 0)
-			return ret;
+			goto error;
 
 		ret = ad717x_assign_setup(dev, ch_index,
 					  init_param.chan_map[ch_index].setup_sel);
 		if (ret < 0)
-			return ret;
+			goto error;
 
 		ret = ad717x_set_channel_status(dev, ch_index,
 						init_param.chan_map[ch_index].channel_enable);
 		if (ret < 0)
-			return ret;
+			goto error;
 	}
 	*device = dev;
+
+	return 0;
+
+error:
+	capi_free(dev);
 
 	return ret;
 }
@@ -881,14 +896,10 @@ int32_t AD717X_Init(ad717x_dev **device,
 *******************************************************************************/
 int32_t AD717X_remove(ad717x_dev *dev)
 {
-	int32_t ret;
-
 	if (!dev)
 		return -EINVAL;
 
-	ret = no_os_spi_remove(dev->spi_desc);
+	capi_free(dev);
 
-	no_os_free(dev);
-
-	return ret;
+	return 0;
 }
