@@ -11,8 +11,8 @@
 #include <stdlib.h>
 #include <errno.h>
 #include "adxl355.h"
-#include "no_os_delay.h"
-#include "no_os_alloc.h"
+#include "capi_time.h"
+#include "capi_alloc.h"
 
 static uint8_t shadow_reg_val[5] = {0, 0, 0, 0, 0};
 static const uint8_t adxl355_scale_mul[4] = {0, 1, 2, 4};
@@ -43,16 +43,27 @@ int adxl355_read_device_data(struct adxl355_dev *dev, uint8_t base_address,
 	int ret;
 
 	if (dev->comm_type == ADXL355_SPI_COMM) {
+		struct capi_spi_transfer xfer = {
+			.tx_buf = dev->comm_buff,
+			.rx_buf = dev->comm_buff,
+			.tx_size = 1 + size,
+			.rx_size = 1 + size,
+		};
+
 		dev->comm_buff[0] = ADXL355_SPI_READ | (base_address << 1);
-		ret = no_os_spi_write_and_read(dev->com_desc.spi_desc, dev->comm_buff,
-					       1 + size);
+		ret = capi_spi_transceive(dev->com_desc.spi_dev, &xfer);
 		for (uint16_t idx = 0; idx < size; idx++)
 			read_data[idx] = dev->comm_buff[idx + 1];
 	} else {
-		ret = no_os_i2c_write(dev->com_desc.i2c_desc, &base_address, 1, 0);
-		if (ret)
-			return ret;
-		ret = no_os_i2c_read(dev->com_desc.i2c_desc, read_data, size, 1);
+		struct capi_i2c_transfer xfer = {
+			.repeated_start = true,
+			.sub_address = &base_address,
+			.sub_address_len = 1,
+			.buf = read_data,
+			.len = size,
+		};
+
+		ret = capi_i2c_receive(dev->com_desc.i2c_dev, &xfer);
 	}
 
 	return ret;
@@ -78,20 +89,32 @@ int adxl355_write_device_data(struct adxl355_dev *dev, uint8_t base_address,
 		dev->comm_buff[1 + idx] = write_data[idx];
 
 	if (dev->comm_type == ADXL355_SPI_COMM) {
+		struct capi_spi_transfer xfer = {
+			.tx_buf = dev->comm_buff,
+			.rx_buf = dev->comm_buff,
+			.tx_size = size + 1,
+			.rx_size = size + 1,
+		};
+
 		dev->comm_buff[0] = ADXL355_SPI_WRITE | (base_address << 1);
-		ret = no_os_spi_write_and_read(dev->com_desc.spi_desc, dev->comm_buff,
-					       size + 1);
+		ret = capi_spi_transceive(dev->com_desc.spi_dev, &xfer);
 	} else {
-		dev->comm_buff[0] = base_address;
-		ret = no_os_i2c_write(dev->com_desc.i2c_desc, dev->comm_buff, size + 1, 1);
+		struct capi_i2c_transfer xfer = {
+			.sub_address = &base_address,
+			.sub_address_len = 1,
+			.buf = &dev->comm_buff[1],
+			.len = size,
+		};
+
+		ret = capi_i2c_transmit(dev->com_desc.i2c_dev, &xfer);
 	}
 
 	return ret;
 }
 
 /***************************************************************************//**
- * @brief Initializes the communication peripheral and checks if the ADXL355
- *        part is present.
+ * @brief Binds the device to its SPI/I2C device and checks if the ADXL355
+ *        part is present. The SPI/I2C controller must already be initialized.
  *
  * @param device     - The device structure.
  * @param init_param - The structure that contains the device initial
@@ -115,7 +138,7 @@ int adxl355_init(struct adxl355_dev **device,
 		return -EINVAL;
 	}
 
-	dev = (struct adxl355_dev *)no_os_calloc(1, sizeof(*dev));
+	dev = (struct adxl355_dev *)capi_calloc(1, sizeof(*dev));
 
 	if (!dev)
 		return -ENOMEM;
@@ -123,13 +146,15 @@ int adxl355_init(struct adxl355_dev **device,
 	dev->comm_type = init_param.comm_type;
 
 	if (dev->comm_type == ADXL355_SPI_COMM) {
-		ret = no_os_spi_init(&dev->com_desc.spi_desc, &(init_param.comm_init.spi_init));
+		ret = init_param.comm_init.spi_dev ? 0 : -EINVAL;
 		if (ret)
 			goto error_dev;
+		dev->com_desc.spi_dev = init_param.comm_init.spi_dev;
 	} else {
-		ret = no_os_i2c_init(&dev->com_desc.i2c_desc, &init_param.comm_init.i2c_init);
+		ret = init_param.comm_init.i2c_dev ? 0 : -EINVAL;
 		if (ret)
 			goto error_dev;
+		dev->com_desc.i2c_dev = init_param.comm_init.i2c_dev;
 	}
 
 	dev->dev_type = init_param.dev_type;
@@ -185,14 +210,9 @@ int adxl355_init(struct adxl355_dev **device,
 
 	return 0;
 error_com:
-	if (dev->comm_type == ADXL355_SPI_COMM)
-		no_os_spi_remove(dev->com_desc.spi_desc);
-	else
-		no_os_i2c_remove(dev->com_desc.i2c_desc);
-	no_os_free(dev);
-	return ret;
+	/* The SPI/I2C device and its controller belong to the caller. */
 error_dev:
-	no_os_free(dev);
+	capi_free(dev);
 	return ret;
 }
 
@@ -205,16 +225,10 @@ error_dev:
 *******************************************************************************/
 int adxl355_remove(struct adxl355_dev *dev)
 {
-	int ret;
+	/* The SPI/I2C device and its controller belong to the caller. */
+	capi_free(dev);
 
-	if (dev->comm_type == ADXL355_SPI_COMM)
-		ret = no_os_spi_remove(dev->com_desc.spi_desc);
-	else
-		ret = no_os_i2c_remove(dev->com_desc.i2c_desc);
-
-	no_os_free(dev);
-
-	return ret;
+	return 0;
 }
 
 /***************************************************************************//**
@@ -299,7 +313,7 @@ int adxl355_soft_reset(struct adxl355_dev *dev)
 		return -EAGAIN;
 
 	// Delay is needed between soft reset command and shadow registers reading
-	no_os_mdelay(1);
+	capi_wait_ms(1);
 
 	// Read the shadow registers
 	ret = adxl355_read_device_data(dev,
