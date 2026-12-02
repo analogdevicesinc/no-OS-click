@@ -16,6 +16,7 @@
 #include "ad717x.h"
 #include "no_os_error.h"
 #include "capi_alloc.h"
+#include "capi_time.h"
 
 /* Error codes */
 #define INVALID_VAL -1 /* Invalid argument */
@@ -788,6 +789,9 @@ int32_t AD717X_Init(ad717x_dev **device,
 	ret = AD717X_Reset(dev);
 	if (ret < 0)
 		goto error;
+
+	/* The registers are not accessible for 500 us after a reset. */
+	capi_wait_us(500);
 
 	/* Initialize ADC mode register. */
 	ret = AD717X_WriteRegister(dev, AD717X_ADCMODE_REG);
