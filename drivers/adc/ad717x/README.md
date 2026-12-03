@@ -160,7 +160,7 @@ Suggested folder names: `ad4111_iio` (IIO app) and `ad4111_console` (console app
 | Channels | `voltage0`..`voltage7` (and two more with the check channels). The AD4111's current inputs would be `current<n>` |
 | Attributes | `raw`, `scale`, `offset` per channel. `scale` is in mV (0.00298 mV), `offset` is -8388608 |
 | Voltage | mV = (raw + offset) x scale = (raw - 8388608) x 2500 / 2^23 |
-| Buffer | None: the IIO device is attribute-only. Each `raw` read is a new single conversion; a client can poll but not capture a waveform |
+| Buffer | None: the IIO device is attribute-only. Read it with `iio_info` and `iio_attr`; each `raw` read is a new single conversion. `iio_rwdev` and `iio_readdev` do not work, on any board |
 
 ### Expected readings
 
@@ -180,29 +180,3 @@ Suggested folder names: `ad4111_iio` (IIO app) and `ad4111_console` (console app
 | Wrong readings over IIO | `channel_enable` was left true on the VIN channels: the IIO read enables one channel per conversion |
 | Console codes 256 times too large | The chip appends a status byte: shift right by 8, as the IIO driver does |
 | Does not compile on the NUCLEO-H753ZI | Its BSP has no `ARD_D10_GPIO_PIN` or `bsp_ard_d10`. Add a D10 chip select in the app |
-
-### Streaming
-
-The IIO device above has no buffer. Streaming needs an IIO device with a buffer, written in the
-app.
-
-Read first, in `capi/` of the CAPI port of libiio: `README.md`, `include/iio_capi_table.h` (a
-device built from a channel table: `read_scan`, `read_scans`, `enable_buffer`, `read_raw`),
-`include/iio_capi_part.h`, `include/iio_capi_adc.h`, `include/iiod_uart.h`; and `iio/iio_ad717x.c`
-in this folder as the attribute-only reference to copy the channel and attribute handling from.
-
-1. Write an IIO device (a table, `iio_capi_table.h`) for the AD4111 in the app's `main.c` with
-   `voltage0..7` as input channels. Signed 32-bit scans are the simplest; keep
-   `raw`/`scale`/`offset` working in `read_raw` too.
-2. Give it `enable_buffer` (set the AD4111 to continuous conversion on the chosen channels) and
-   `read_scan` (read the data register of the next conversion, return one value per channel in
-   the mask). In the driver that is `AD717X_ReadRegister(dev, AD717X_DATA_REG)`, or
-   `AD717X_WaitForReady()` then read.
-3. The sample rate is set by the filter `odr` (`sps_1007` above). With several channels enabled
-   the AD4111 scans them in sequence, so the per-channel rate is the ODR divided by the number of
-   channels.
-4. Receive on the UART should be interrupt driven for streaming (`iiod_uart.h`: polled receive
-   can lose bytes). On STM32, check that the platform routes the UART interrupt to
-   `capi_uart_isr()` before blaming the client.
-5. Test with `iio_rwdev -u serial:<port>,115200,8n1 -b 64 -s 1000 ad4111` or Scopy's ADC plugin.
-   Start at a low rate and one channel; raise it only when the stream is clean.
