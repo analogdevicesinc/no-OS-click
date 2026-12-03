@@ -6,7 +6,7 @@ compatibility: Linux host (arm64 or x86-64) with a CAPI workspace ($CAPI_WORKSPA
 metadata:
   displayName: "CAPI on Alif, Maxim and STM32 boards (ADI DataX™)"
   program: datax
-  version: "1.3.0"
+  version: "1.3.1"
   home: "no-OS-click/skills/datax-capi"
   owner: "@stolniceanuiustin"
   maintainers: "@stolniceanuiustin"
@@ -112,9 +112,8 @@ device answered.
    > 3. Open the **Debugger** (IIO explorer): pick the device `<device>`, a channel such as
    >    `<channel>`, and read its `raw` value. The **Data Logger** shows values over time.
 
-   For a device with no buffer (the family's skill or the part's README says so), the
-   oscilloscope-style ADC tool may not list it: say so, and point to the Debugger and the Data
-   Logger. Value = (raw + offset) × scale.
+   The IIO devices have no buffer, so the oscilloscope-style ADC tool may not list them: say so,
+   and point to the Debugger and the Data Logger. Value = (raw + offset) × scale.
 3. **Ask what they see**, as a multiple-choice question: `I see the device and its values`,
    `Scopy connected but shows no device`, `Scopy cannot connect`, `I did not open Scopy`. You
    cannot see Scopy's window: never report a Scopy result the user did not give you.

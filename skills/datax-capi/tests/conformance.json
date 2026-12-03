@@ -61,7 +61,7 @@
     },
     {
       "id": "stm32-iio-f756zg",
-      "prompt": "I have a NUCLEO-F756ZG with a CN0414 and CAPI. Stream the AD4111 voltages over IIO.",
+      "prompt": "I have a NUCLEO-F756ZG with a CN0414 and CAPI. Read the AD4111 voltages over IIO.",
       "expect": "trigger"
     },
     {
