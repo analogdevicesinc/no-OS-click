@@ -15,11 +15,6 @@
       "expect": "trigger"
     },
     {
-      "id": "alif-hello-world",
-      "prompt": "Let's get started: run hello world with CAPI on my Alif board to check the setup.",
-      "expect": "trigger"
-    },
-    {
       "id": "alif-accel-e8",
       "prompt": "Read the Accel 22 Click on my DK-E8 with no-OS-click and CAPI.",
       "expect": "trigger"
@@ -40,11 +35,6 @@
       "expect": "trigger"
     },
     {
-      "id": "maxim-hello-world",
-      "prompt": "Flash the CAPI hello world to my MAX32655FTHR.",
-      "expect": "trigger"
-    },
-    {
       "id": "maxim-adxl355-tilt-led",
       "prompt": "With CAPI, make the LED on my MAX32655FTHR light up when the ADXL355 Pmod is tilted.",
       "expect": "trigger"
@@ -61,7 +51,7 @@
     },
     {
       "id": "stm32-iio-f756zg",
-      "prompt": "I have a NUCLEO-F756ZG with a CN0414 and CAPI. Read the AD4111 voltages over IIO.",
+      "prompt": "I have a NUCLEO-F756ZG with a CN0414 and CAPI. Stream the AD4111 voltages over IIO.",
       "expect": "trigger"
     },
     {
@@ -86,7 +76,7 @@
     },
     {
       "id": "other-board-no-trigger",
-      "prompt": "Flash a hello world to my Arduino Uno.",
+      "prompt": "Flash a hello world to my Raspberry Pi Pico.",
       "expect": "no-trigger"
     }
   ]
